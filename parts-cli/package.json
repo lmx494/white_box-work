@@ -1,0 +1,13 @@
+{
+  "name": "dsh-parts",
+  "version": "0.1.0",
+  "description": "需求拆零件 + 人拍板 + 方案对比的插件核心：CLI、MCP、DSH/Claude Code/Codex 适配",
+  "type": "module",
+  "bin": { "parts": "./src/cli.js" },
+  "main": "./src/core.js",
+  "exports": { ".": "./src/core.js", "./mcp": "./src/mcp.js" },
+  "files": ["src/", "adapters/", "README.md"],
+  "license": "MIT",
+  "engines": { "node": ">=20" },
+  "scripts": { "test": "node test/run.mjs" }
+}

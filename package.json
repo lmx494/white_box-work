@@ -1,0 +1,46 @@
+{
+  "name": "whitebox-workflow",
+  "version": "0.1.0",
+  "description": "Code-enforced engineering decision workflow with human-in-the-loop gatekeeping for DeepSeek Harness (dsh) and MCP hosts.",
+  "type": "module",
+  "main": "./dist/dsh/plugin.js",
+  "exports": {
+    ".": "./dist/dsh/plugin.js",
+    "./client": "./client.js",
+    "./mcp": "./dist/mcp/index.js",
+    "./cli": "./dist/cli/index.js"
+  },
+  "bin": {
+    "whitebox": "./dist/cli/index.js",
+    "whitebox-mcp": "./dist/mcp/index.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "vitest run",
+    "test:arch": "vitest run tests/architecture.arch.test.ts",
+    "mcp": "node ./dist/mcp/index.js",
+    "cli": "node ./dist/cli/index.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.4.0",
+    "archunit": "^2.5.5",
+    "octokit": "^5.0.7",
+    "typescript": "^5.9.3",
+    "undici": "^8.14.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsx": "^4.23.15",
+    "vitest": "^5.1.2"
+  }
+}

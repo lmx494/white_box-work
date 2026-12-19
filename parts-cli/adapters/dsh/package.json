@@ -1,0 +1,10 @@
+{
+  "name": "dsh-parts",
+  "version": "0.1.0",
+  "description": "DSH 适配壳：零件拆解 + 人拍板工具",
+  "type": "module",
+  "main": "./index.js",
+  "exports": { ".": "./index.js" },
+  "license": "MIT",
+  "engines": { "node": ">=20" }
+}

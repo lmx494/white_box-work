@@ -1,0 +1,3 @@
+- insert:
+    - id: whitebox
+      name: 'whitebox-workflow'
