@@ -1,6 +1,6 @@
 {
   "name": "whitebox-workflow",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Code-enforced engineering decision workflow with human-in-the-loop gatekeeping for DeepSeek Harness (dsh) and MCP hosts.",
   "repository": {
     "type": "git",
