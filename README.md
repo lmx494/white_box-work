@@ -101,3 +101,13 @@ dsh web --patch ./.dsh/plugins/whitebox-cordis.patch.yml
 - **为什么还做不到逐零件异步等待？** 一期先保证"整批等但绝不自批"。Step 6 任一 `research` 会让整个流程回到方案研究；要做到"P1 已拍板、P2 还在等人时 P1 相关工作继续"，需要把决策改成逐零件锁定，是下一步的事。
 - **澄清阶段目前没有同等级门禁。** `whitebox_confirm_clarification` 可由 AI 直接调用；如果目标/约束也是"说不出口的要求"，这一步也应留下用户来源，二期补。
 - **初评仍是 AI。** 代码只能保证结构和流程，不能保证 AI 拆得对、评得对；风险提示是正则启发式。Step 3 人审是唯一实质纠错点，所以它的可编辑性（改等级/删零件/打回）是整个设计的安全阀。
+
+## DSH Plugin 收录
+
+本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
+
+安装：
+
+```bash
+dsh plugin --profile web add whitebox-workflow
+```
