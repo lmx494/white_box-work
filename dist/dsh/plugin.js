@@ -6,6 +6,7 @@ import { WorkflowEngine } from '../core/state-machine.js';
 import { parseDecisionArgs, parseReviewArgs } from './approval-syntax.js';
 import { gateQuestionsForState, submitGateAnswers, } from './human-gate-dialog.js';
 export const name = 'whitebox-dsh-plugin';
+export const version = '0.1.0';
 /** 诊断日志：宿主 ctx.logger 输出位置不确定，直接落盘（home + 插件目录双写）。 */
 const DEBUG_LOGS = [
     path.join(os.homedir(), '.dsh', '_local', 'whitebox-plugin.log'),
@@ -345,6 +346,46 @@ export function apply(ctx, options = {}) {
     catch (err) {
         dbg(`commands registration FAILED: ${err.message}`);
     }
+    // workflow-engine planner 槽位（fail-open：未安装 workflow-engine 时跳过，
+    // /whitebox 独立使用不受影响）。buildPlan 驱动/观察 .whitebox 状态机到 DECIDED。
+    try {
+        if (typeof ctx.inject === 'function') {
+            ctx.inject(['workflowBus'], (scoped) => {
+                const bus = scoped?.workflowBus;
+                if (!bus || typeof bus.register !== 'function' || typeof scoped.effect !== 'function')
+                    return;
+                const register = bus.register.bind(bus);
+                const unregister = bus.unregister?.bind(bus);
+                scoped.effect(() => {
+                    try {
+                        register({
+                            id: 'whitebox-workflow',
+                            slot: 'planner',
+                            version,
+                            standaloneCapable: true,
+                            capabilities: ['whitebox_plan'],
+                        }, { buildPlan: buildWhiteboxPlan });
+                        dbg('workflow planner slot registered');
+                        return () => {
+                            try {
+                                unregister?.('whitebox-workflow');
+                            }
+                            catch { /* ok */ }
+                        };
+                    }
+                    catch (err) {
+                        dbg(`workflow planner slot 注册失败（已跳过）: ${err.message}`);
+                        return () => { };
+                    }
+                }, 'whitebox: workflow planner slot');
+                return undefined;
+            });
+        }
+        dbg('workflowBus: waiting via ctx.inject');
+    }
+    catch (err) {
+        dbg(`workflowBus 注入失败（已跳过）: ${err.message}`);
+    }
     // P5 Native Tools: register whitebox_* as first-class DSH tools (same specs
     // as the MCP server) so they work without any MCP configuration. Workspace
     // resolves per call from agent.session.header.cwd; explicit workspaceRoot
@@ -611,6 +652,118 @@ function buildWorkflowKickoff(task) {
         '',
         '铁律：.whitebox/ 状态文件不要手改；写业务代码与修改 .whitebox/ 的路径会被插件物理拦截，直到人工裁决全部锁定。',
     ].join('\n');
+}
+/**
+ * `/wsr` 规划专用 kickoff：与 buildWorkflowKickoff 的 Step1-7 相同，
+ * 但 DECIDED 后停手——实施/verify 由 workflow-engine pipeline 的
+ * execute 阶段统一驱动，避免 agent 在检索证据注入前就开始写代码。
+ */
+function buildPlanOnlyKickoff(task) {
+    return [
+        '（插件指令）用户通过 /wsr 启动组合流程，本阶段只做 Whitebox 规划（到 DECIDED 为止），后续检索/实施/审查由 workflow 编排。',
+        `需求：${task}`,
+        '',
+        '工具说明：whitebox_* 是 DSH 原生工具，直接按此名调用；`workspaceRoot` 可省略（默认取会话工作区，`.whitebox/` 状态落在该目录），仅当需要指定其他目录时才显式传绝对路径。',
+        '你必须严格按以下顺序调用这些工具推进，不得跳步；AI 只起草事实与利弊，不评价、不推荐、不替用户拍板：',
+        '1. 调用 whitebox_init 检查/建立会话；先向用户澄清目标、边界、非目标，得到答复后调用 whitebox_confirm_clarification。',
+        '2. 调用 whitebox_submit_parts 拆零件（每个零件带边界、输入输出、验收标准；禁止 TBD/待定/略 等占位词，禁止把整个需求合并成 1 个大零件）。**name/responsibility/nonResponsibility/acceptanceCriteria 等字段必须用自然语言（中文）写**——name 是给用户看的零件名（如"读取并校验输入帧"），partId 只是程序用的短标识（p1、frame_reader 这类），不要把 partId 当名字展示给用户。**',
+        '3. 调用 whitebox_submit_importance 为每个零件给出 HIGH/LOW 与理由，随后流程进入人审等待。',
+        '4. 人审/拍板节点由 ask_user_question 工具处理：当流程进入人工等待（工具返回会说明当前处于 WAITING_HUMAN_REVIEW / WAITING_HUMAN_DECISION）时，调用 ask_user_question 工具（questions 传一项占位问题即可，例如 [{"id":"wb_gate","question":"请确认"}]——插件会自动替换为正式问题卡，用户作答后插件自动提交状态，你不需要做任何提交动作）。你绝不要调用 whitebox_submit_human_review / whitebox_submit_human_decisions，也不要用普通聊天代替用户决定。若 ask_user_question 工具不可用，向用户说明当前宿主不支持交互式确认，流程会停在人工等待。',
+        '5. 调用 whitebox_triage_parts 分流锁定。',
+        '6. 对每个高重要性零件：先 whitebox_github_search 检索（工具自动过滤 stars<100、6 个月未更新、已归档仓库），再 whitebox_submit_candidate_options 按 6 字段提交方案卡（这是什么 / 用起来是什么样 / 好处 / 代价 / 你要付出 / 不适合），不排序、不推荐。',
+        '7. 调用 whitebox_request_human_decision 进入拍板等待，然后按第 4 条调用 ask_user_question。',
+        '8. 全部决策锁定（状态到 DECIDED）后**停下，不要调用 whitebox_start_implementation**——实施阶段由 workflow-engine 统一驱动，你只负责规划。',
+        '',
+        '铁律：.whitebox/ 状态文件不要手改；规划阶段不写业务代码。',
+    ].join('\n');
+}
+const PLAN_DONE_PHASES = new Set(['DECIDED', 'IMPLEMENTING', 'VERIFIED']);
+/** 规划最长等待：人工评审/拍板可能持续数小时；超时如实报错，由用户重跑 /wsr 续上（.whitebox 状态持久化）。 */
+const PLAN_WAIT_TIMEOUT_MS = 12 * 60 * 60 * 1000;
+const PLAN_POLL_MS = 3000;
+/**
+ * planner 槽位适配器：驱动/观察 .whitebox 状态机直到 DECIDED，
+ * 然后把已锁定零件映射成 pipeline 的 plan.steps。
+ *
+ * 设计取舍：blocking-poll 而非 waiting+resume——/wsr 的 pipeline 本就在
+ * 后台跑，handler 不承诺同步返回；人工门禁期间轮询只是旁观状态文件，
+ * 进程重启后重跑 /wsr 会因 .whitebox 状态仍在 DECIDED+ 而直接续上。
+ */
+async function buildWhiteboxPlan(input, runtime = {}) {
+    const workspaceRoot = path.resolve(String(input?.workspaceRoot || process.cwd()));
+    const engine = new WorkflowEngine(workspaceRoot);
+    let state = await engine.loadState();
+    // 状态不存在，或存在但未到 DECIDED（上次跑到一半/重启恢复）都要下发 kickoff：
+    // kickoff 第 1 步 whitebox_init 会取回既有会话继续推进，天然续跑。
+    if (!state || !PLAN_DONE_PHASES.has(state.phase)) {
+        const steer = runtime.agent?.steer;
+        const createUserMessage = runtime.createUserMessage;
+        if (typeof steer !== 'function' || typeof createUserMessage !== 'function') {
+            throw new Error('ERR_WHITEBOX_NO_AGENT: planner 需要宿主提供 agent steer 通道');
+        }
+        steer(createUserMessage({
+            content: [{ type: 'text', text: buildPlanOnlyKickoff(String(input?.goal || '')) }],
+            source: { kind: 'user' },
+        }));
+        dbg(`planner: 已下发 Whitebox 规划 kickoff（phase=${state?.phase || 'NONE'}），开始轮询 .whitebox 状态`);
+    }
+    const deadline = Date.now() + PLAN_WAIT_TIMEOUT_MS;
+    for (;;) {
+        state = await engine.loadState();
+        if (state && PLAN_DONE_PHASES.has(state.phase))
+            break;
+        if (runtime.signal?.aborted) {
+            throw new Error('ERR_WHITEBOX_PLAN_ABORTED: 规划被取消');
+        }
+        if (Date.now() > deadline) {
+            throw new Error('ERR_WHITEBOX_PLAN_TIMEOUT: 等待 Whitebox 规划超过 12 小时仍未到 DECIDED');
+        }
+        await new Promise((r) => setTimeout(r, PLAN_POLL_MS));
+    }
+    const parts = Array.isArray(state.parts) ? state.parts : [];
+    if (!parts.length) {
+        throw new Error('ERR_WHITEBOX_NO_PARTS: DECIDED 状态下零件清单为空');
+    }
+    const lowById = new Map((state.lowLocks || []).map((l) => [l.partId, l]));
+    const highById = new Map((state.highDecisions || []).map((d) => [d.partId, d]));
+    const steps = parts.map((p) => {
+        const decision = highById.get(p.partId)?.schemeName ||
+            highById.get(p.partId)?.selectedOptionId ||
+            lowById.get(p.partId)?.chosenApproach ||
+            '';
+        return {
+            id: p.partId,
+            title: p.name,
+            input: [
+                `职责：${p.responsibility}`,
+                p.nonResponsibility ? `非职责：${p.nonResponsibility}` : '',
+                `输入：${(p.inputs || []).join('、') || '（无）'}`,
+                `输出：${(p.outputs || []).join('、') || '（无）'}`,
+                decision ? `已锁定方案：${decision}` : '',
+            ].filter(Boolean).join('\n'),
+            acceptance: { must_have: p.acceptanceCriteria },
+            reviewPlanText: [
+                `零件「${p.name}」（${p.partId}）`,
+                `职责：${p.responsibility}`,
+                p.acceptanceCriteria ? `验收标准：${p.acceptanceCriteria}` : '',
+                decision ? `已锁定方案：${decision}` : '',
+            ].filter(Boolean).join('\n'),
+        };
+    });
+    return {
+        steps,
+        phase: state.phase,
+        skipEnginePlanGate: true,
+        runId: String(input?.runId || state.sessionId),
+        whiteboxSessionId: state.sessionId,
+        decisions: steps.map((s, i) => {
+            const p = parts[i];
+            const decision = highById.get(p.partId)?.schemeName ||
+                lowById.get(p.partId)?.chosenApproach ||
+                '';
+            return `${p.name}${decision ? `：${decision}` : ''}`;
+        }),
+    };
 }
 /** 懒加载宿主 createUserMessage：与 dsh-ai-review 同款兜底，独立环境不依赖 @deepseek-ai/dsh-llm。 */
 let _createUserMessage;

@@ -102,6 +102,12 @@ dsh web --patch ./.dsh/plugins/whitebox-cordis.patch.yml
 - **澄清阶段目前没有同等级门禁。** `whitebox_confirm_clarification` 可由 AI 直接调用；如果目标/约束也是"说不出口的要求"，这一步也应留下用户来源，二期补。
 - **初评仍是 AI。** 代码只能保证结构和流程，不能保证 AI 拆得对、评得对；风险提示是正则启发式。Step 3 人审是唯一实质纠错点，所以它的可编辑性（改等级/删零件/打回）是整个设计的安全阀。
 
+## 与 workflow-engine 的协同（可选）
+
+未安装 workflow-engine 时本插件完全独立：`/whitebox` 命令与 `whitebox_*` 工具照常工作。
+
+检测到宿主 `workflowBus` 服务（即装了 `workflow-engine`）时，本插件额外注册 `planner` 槽位：`/wsr` 命令会经 workflow-engine 的确定性 pipeline 调用 `buildPlan`——插件下发一段"只规划到 DECIDED"的 kickoff（复用同一套 `whitebox_*` 工具链与人工门禁），随后轮询 `.whitebox/` 状态文件直到 DECIDED，再把已锁定零件映射成 pipeline 的 `plan.steps`（零件名/职责/输入输出/验收标准/已锁定方案）。`.whitebox/` 状态持久化，规划中断或进程重启后重跑 `/wsr` 会续上而不是重拆。
+
 ## DSH Plugin 收录
 
 本项目授权 [DSH Plugin](https://dsh-plugin.org/) 收录本仓库，并在该站展示插件信息。
