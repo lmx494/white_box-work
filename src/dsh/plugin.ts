@@ -445,9 +445,9 @@ export function apply(ctx: DshCordisContext, options: WhiteboxPluginOptions = {}
   // archunit+typescript——specs 本体也走懒加载，任何一个环节失败都不影响命令与门禁。
   void (async () => {
   let WHITEBOX_TOOL_SPECS: typeof import('../tools/specs.js').WHITEBOX_TOOL_SPECS;
-  let specToNativeParameters: typeof import('../tools/specs.js').specToNativeParameters;
+  let specJsonSchema: typeof import('../tools/specs.js').specJsonSchema;
   try {
-    ({ WHITEBOX_TOOL_SPECS, specToNativeParameters } = await import('../tools/specs.js'));
+    ({ WHITEBOX_TOOL_SPECS, specJsonSchema } = await import('../tools/specs.js'));
   } catch (err) {
     dbg(`tools/specs.js import FAILED: ${(err as Error).message}`);
     return;
@@ -470,7 +470,10 @@ export function apply(ctx: DshCordisContext, options: WhiteboxPluginOptions = {}
           const dispose = t.register({
             name: spec.name,
             description: spec.description,
-            parameters: specToNativeParameters(spec),
+            // parameters 必须是标准 JSON Schema（{type:'object',properties,required}）：
+            // 宿主把它原样透传给模型网关，authoring 属性映射格式会被网关以
+            // "must be a JSON Schema of type object" 400 拒绝（同 dsh-ai-review）。
+            parameters: specJsonSchema(spec),
             // output.schema 用宿主宽容格式（同 dsh-ai-review）：不支持在 string
             // 属性里写 required:true，细节校验由 execute 里的 zod parse 兜底。
             output: {

@@ -72,6 +72,9 @@
 
 ```bash
 # 1. 构建与全量测试
+# ⚠️ 必须用 Windows 侧的 pnpm/npm 安装依赖：在 WSL 里对 /mnt/c 跑 pnpm install
+# 会生成 WSL 风格符号链接，Windows node 无法解析，DSH 加载插件时直接
+# "Cannot find package 'zod'" 静默失败（apply() 不执行，/wsr 报缺 planner）。
 pnpm install
 pnpm run build
 pnpm test
