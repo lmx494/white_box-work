@@ -684,6 +684,29 @@ const PLAN_DONE_PHASES = new Set(['DECIDED', 'IMPLEMENTING', 'VERIFIED']);
 /** 规划最长等待：人工评审/拍板可能持续数小时；超时如实报错，由用户重跑 /wsr 续上（.whitebox 状态持久化）。 */
 const PLAN_WAIT_TIMEOUT_MS = 12 * 60 * 60 * 1000;
 const PLAN_POLL_MS = 3000;
+/** planner 侧任务标记：记录本次 /wsr 的目标，防止把别的任务的 .whitebox 会话当成本次计划复用。 */
+const PLAN_MARKER_FILE = '.pipeline-goal.json';
+function normalizeGoalText(goal) {
+    return String(goal || '').replace(/\s+/g, '').toLowerCase();
+}
+function planMarkerPath(workspaceRoot) {
+    return path.join(workspaceRoot, '.whitebox', PLAN_MARKER_FILE);
+}
+function readPlanMarker(workspaceRoot) {
+    try {
+        return JSON.parse(fs.readFileSync(planMarkerPath(workspaceRoot), 'utf8'));
+    }
+    catch {
+        return null;
+    }
+}
+function writePlanMarker(workspaceRoot, goal, runId) {
+    try {
+        fs.mkdirSync(path.dirname(planMarkerPath(workspaceRoot)), { recursive: true });
+        fs.writeFileSync(planMarkerPath(workspaceRoot), JSON.stringify({ goal, runId, writtenAt: new Date().toISOString() }, null, 2), 'utf8');
+    }
+    catch { /* 标记写失败只影响下次续跑判断，不阻断规划 */ }
+}
 /**
  * planner 槽位适配器：驱动/观察 .whitebox 状态机直到 DECIDED，
  * 然后把已锁定零件映射成 pipeline 的 plan.steps。
@@ -695,16 +718,48 @@ const PLAN_POLL_MS = 3000;
 async function buildWhiteboxPlan(input, runtime = {}) {
     const workspaceRoot = path.resolve(String(input?.workspaceRoot || process.cwd()));
     const engine = new WorkflowEngine(workspaceRoot);
+    const goalText = String(input?.goal || '');
     let state = await engine.loadState();
+    // .whitebox 是 workspace 级单槽位状态：必须确认它属于本任务，
+    // 否则会把旧任务（哪怕已 VERIFIED）的零件当成本次计划直接复用。
+    const marker = readPlanMarker(workspaceRoot);
+    const goalMatch = !!marker && normalizeGoalText(marker.goal || '') === normalizeGoalText(goalText);
+    // 尚未确认澄清、也没有任何零件的 CLARIFYING 是空会话（例如上次规划在 kickoff 前
+    // 失败留下的残留）：没有可续跑的进度，直接重置认领，避免把工作区卡在无法启动的状态。
+    const isBlankSession = state?.phase === 'CLARIFYING' &&
+        !state.clarification &&
+        (!Array.isArray(state.parts) || state.parts.length === 0);
+    if (state && PLAN_DONE_PHASES.has(state.phase) && !goalMatch) {
+        // 已完成的旧任务会话：直接重置重开（已交付过的状态没有续跑价值）
+        dbg(`planner: .whitebox 状态属于其他任务（phase=${state.phase} goal=${String(state.clarification?.goal || '').slice(0, 60)}），initSession(true) 重置`);
+        await engine.initSession(true);
+        state = await engine.loadState();
+    }
+    else if (state && !PLAN_DONE_PHASES.has(state.phase) && !goalMatch && isBlankSession) {
+        dbg('planner: 检测到空白 CLARIFYING 残留会话，initSession(true) 重置认领');
+        await engine.initSession(true);
+        state = await engine.loadState();
+    }
+    else if (state && !PLAN_DONE_PHASES.has(state.phase) && !goalMatch) {
+        // 进行中的会话无法确认归属：不擅自重置（可能是用户手动 /whitebox 的会话），交还用户决定
+        return {
+            status: 'waiting',
+            waiting: true,
+            phase: state.phase,
+            sessionId: state.sessionId,
+            message: `检测到进行中的 Whitebox 会话（phase=${state.phase}），无法确认属于本任务。如需按新任务规划请先执行 /wb-reset 重置；确认要续跑本任务请重发相同的 /wsr。`,
+        };
+    }
     // 状态不存在，或存在但未到 DECIDED（上次跑到一半/重启恢复）都要下发 kickoff：
     // kickoff 第 1 步 whitebox_init 会取回既有会话继续推进，天然续跑。
     if (!state || !PLAN_DONE_PHASES.has(state.phase)) {
-        const steer = runtime.agent?.steer;
-        const createUserMessage = runtime.createUserMessage;
-        if (typeof steer !== 'function' || typeof createUserMessage !== 'function') {
+        writePlanMarker(workspaceRoot, goalText, String(input?.runId || ''));
+        // 注意：必须保留接收者（agent.steer(...)），不能解绑成裸函数调用——
+        // DSH 的 steer 内部依赖 this（解绑后会抛 reading 'send' 的 undefined 错误）。
+        if (typeof runtime.agent?.steer !== 'function' || typeof runtime.createUserMessage !== 'function') {
             throw new Error('ERR_WHITEBOX_NO_AGENT: planner 需要宿主提供 agent steer 通道');
         }
-        steer(createUserMessage({
+        runtime.agent.steer(runtime.createUserMessage({
             content: [{ type: 'text', text: buildPlanOnlyKickoff(String(input?.goal || '')) }],
             source: { kind: 'user' },
         }));

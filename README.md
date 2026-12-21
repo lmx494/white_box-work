@@ -109,7 +109,9 @@ dsh web --patch ./.dsh/plugins/whitebox-cordis.patch.yml
 
 未安装 workflow-engine 时本插件完全独立：`/whitebox` 命令与 `whitebox_*` 工具照常工作。
 
-检测到宿主 `workflowBus` 服务（即装了 `workflow-engine`）时，本插件额外注册 `planner` 槽位：`/wsr` 命令会经 workflow-engine 的确定性 pipeline 调用 `buildPlan`——插件下发一段"只规划到 DECIDED"的 kickoff（复用同一套 `whitebox_*` 工具链与人工门禁），随后轮询 `.whitebox/` 状态文件直到 DECIDED，再把已锁定零件映射成 pipeline 的 `plan.steps`（零件名/职责/输入输出/验收标准/已锁定方案）。`.whitebox/` 状态持久化，规划中断或进程重启后重跑 `/wsr` 会续上而不是重拆。
+检测到宿主 `workflowBus` 服务（即装了 `workflow-engine` 润滑层）时，本插件额外注册 `planner` 槽位：`/wsr`、`/wsrh` 命令会经润滑层的确定性 pipeline 调用 `buildPlan`——插件下发一段"只规划到 DECIDED"的 kickoff（复用同一套 `whitebox_*` 工具链与人工门禁），随后轮询 `.whitebox/` 状态文件直到 DECIDED，再把已锁定零件映射成 pipeline 的 `plan.steps`（零件名/职责/输入输出/验收标准/已锁定方案）。`.whitebox/` 状态持久化，规划中断或进程重启后重跑 `/wsr` 会续上而不是重拆；`/sr` 不受白盒安装影响，仍走自己的检索→执行→审查→门禁链路。
+
+在生态里，本仓库是负责"先规划、人拍板"的 `planner` 零件。同一条 `workflowBus` 上还可以挂载：[dsh-memory-domains](https://github.com/lmx494/dsh-memory-domains)（记忆检索）、[dsh-ai-review](https://github.com/lmx494/dsh-ai-review)（异源审查）、[dsh-ai-history](https://github.com/lmx494/ai-history)（分步实录）；它们都能单独使用，组合起来才形成完整流水线。
 
 ## DSH Plugin 收录
 

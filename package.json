@@ -6,6 +6,7 @@
     "type": "git",
     "url": "git+https://github.com/lmx494/white_box-work.git"
   },
+  "license": "MIT",
   "type": "module",
   "main": "./dist/dsh/plugin.js",
   "exports": {

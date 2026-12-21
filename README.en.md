@@ -93,6 +93,10 @@ dsh web --patch ./.dsh/plugins/whitebox-cordis.patch.yml
 - Configure `GITHUB_TOKEN` (or `WHITEBOX_GITHUB_TOKEN`) to raise the GitHub search rate limit from 10 to 30 requests per minute and enable GraphQL batch file fetching.
 - If your machine needs a local proxy to reach GitHub, set `HTTPS_PROXY` or `WHITEBOX_GITHUB_PROXY` (for example `http://127.0.0.1:7890`).
 
+## Ecosystem
+
+This repository is the `planner` part ("plan first, human decides") of the DSH plugin ecosystem. Without `workflow-engine` it is fully standalone: `/whitebox` and the `whitebox_*` tools work as usual. When the host exposes `workflowBus`, it also registers a `planner` slot adapter so `/wsr` and `/wsrh` can drive planning through the lubricant layer's deterministic pipeline; `/sr` is unaffected and keeps its own search → execute → review → gate chain. Other independently-usable parts on the same bus: [dsh-memory-domains](https://github.com/lmx494/dsh-memory-domains) (retrieval), [dsh-ai-review](https://github.com/lmx494/dsh-ai-review) (review), [dsh-ai-history](https://github.com/lmx494/ai-history) (history). Use any part alone, or combine them into one pipeline.
+
 ## Design trade-offs and known limits
 
 For my future self, and for anyone who wants to copy this approach:
